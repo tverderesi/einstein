@@ -295,14 +295,27 @@ The repository includes executable examples for Hello World, FizzBuzz, factorial
 
 Sorting uses stable destination ranks: count entries with a smaller value, breaking equal-value ties by original position, then scatter with an equality indicator. This costs quadratic work. Nobody should replace a production sort with it merely because the indices are aligned attractively.
 
-Finite-element assembly is less unnatural. For two unit axial bar elements with local stiffness
+Take two bars in a line: bar 0 joins nodes 0 and 1, and bar 1 joins nodes 1 and 2. Each bar has unit axial stiffness. Its local matrix k maps its two end displacements to the corresponding nodal forces:
 
 \[
-k=\begin{bmatrix}1&-1\\-1&1\end{bmatrix},
-\qquad K_{ij}=\sum_{e,a,b}P_{eai}k_{ab}P_{ebj},
+\begin{aligned}
+0 &\xleftrightarrow{\text{bar }0} 1 \xleftrightarrow{\text{bar }1} 2,\\
+f_e &= k u_e,\qquad
+k=\begin{bmatrix}1&-1\\-1&1\end{bmatrix}.
+\end{aligned}
 \]
 
-the example computes:
+Let u be the three node displacements. The matrix P for each bar picks out its two ends; its transpose puts the two forces back at those same nodes:
+
+\[
+\begin{aligned}
+u_0^{\mathrm{bar}} &= P_0 u = (u_0,u_1)^{\mathsf T},\\
+u_1^{\mathrm{bar}} &= P_1 u = (u_1,u_2)^{\mathsf T},\\
+K &= \sum_{e=0}^1 P_e^{\mathsf T} k P_e.
+\end{aligned}
+\]
+
+In the code, `Q` computes k times P for each bar, then the repeated indices sum the bars' contributions into K:
 
 ```einstein
 let P = [[[1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]]];
@@ -312,7 +325,12 @@ let K[i, j] = P[e, a, i] * Q[e, a, j];
 emit K;
 ```
 
-The output is `[[1,-1,0],[-1,2,-1],[0,-1,1]]`. Its rigid-translation null mode is physically appropriate before boundary conditions are applied. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
+\[
+K=\begin{bmatrix}1&-1&0\\-1&2&-1\\0&-1&1\end{bmatrix},
+\qquad K_{11}=1+1=2.
+\]
+
+Node 1 belongs to both bars, so each adds 1 to its diagonal entry. Before the ends are fixed, translating all three nodes together stretches neither bar. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
 
 Gradient descent minimizes `(x-3)^2` using the analytic derivative `2*(x-3)` and a step size of 0.1. The checked run stops after 74 updates at approximately `3.0000004717990665`, satisfying the gradient tolerance. This example demonstrates recurrence; it does not implement automatic differentiation or claim convergence for arbitrary objectives.
 
