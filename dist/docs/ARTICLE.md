@@ -291,9 +291,135 @@ Type inference is partial. Literal categories and many shapes are inferred, but 
 
 ## 5. Useful computation, against our better judgment
 
-The repository includes executable examples for Hello World, FizzBuzz, factorial, Fibonacci, prime testing, sorting, palindrome detection, binary search, matrix multiplication, gradient descent, finite-element stiffness assembly, Rule 110, and Conway's Game of Life. Additional examples demonstrate delta simplification, reactive views, and SVG output.
+Each example links to its runnable source. A matrix below sometimes shows the decisions an expression makes, not an extra array the program has to build. All array positions in these examples start at zero.
 
-Sorting uses stable destination ranks: count entries with a smaller value, breaking equal-value ties by original position, then scatter with an equality indicator. This costs quadratic work. Nobody should replace a production sort with it merely because the indices are aligned attractively.
+### Hello World
+
+[Hello World](../examples/hello.ein) emits `Hello, World! The boundary conditions have been satisfied.` No indices were harmed.
+
+### FizzBuzz
+
+[FizzBuzz](../examples/fizzbuzz.ein) uses `i + 1` to try the numbers 1 through 30. Check divisibility by 15, 3, and 5 in that order. A 1 means the test passes; the first 1 in a row picks the label. With no 1, return the number as text.
+
+\[
+\begin{array}{c|ccc|l}
+n & 15\mid n & 3\mid n & 5\mid n & \text{output}\\\hline
+1 & 0&0&0&\text{"1"}\\
+3 & 0&1&0&\text{Fizz}\\
+5 & 0&0&1&\text{Buzz}\\
+15& 1&1&1&\text{FizzBuzz}
+\end{array}
+\]
+
+These are four rows of decisions, not a matrix the program allocates. The nested `select` calls stop at the first match.
+
+### Factorial and Fibonacci
+
+[Factorial](../examples/factorial.ein) repeats the step from Section 3. The current counter multiplies the accumulator before decreasing:
+
+\[
+(20,1)\to(19,20)\to(18,380)\to\cdots\to(0,20!).
+\]
+
+It emits `2432902008176640000n`. [Fibonacci](../examples/fibonacci.ein) keeps consecutive terms instead: move the second term into the first slot, and put the sum in the second.
+
+\[
+(a,b)\mapsto(b,a+b),\qquad (0,1)\to(1,1)\to(1,2)\to(2,3)\to\cdots
+\]
+
+After 100 updates the first slot holds `354224848179261915075n`.
+
+### Prime testing
+
+[Prime testing](../examples/primes.ein) starts with divisor 2, rejects if the remainder is zero, and stops when the divisor squared exceeds the candidate. For 21, the test at 3 rejects it. For 29, none of 2 through 5 divides it, and \(6^2>29\).
+
+\[
+21\bmod3=0,\qquad
+[29\bmod2,\;29\bmod3,\;29\bmod4,\;29\bmod5]=[1,2,1,4].
+\]
+
+The output has one slot per candidate from 1 through 30. The nonempty entries are `"2", "3", "5", "7", "11", "13", "17", "19", "23", "29"`; the other slots contain `""`.
+
+### Sorting
+
+[Sorting](../examples/sorting.ein) counts smaller entries and earlier equal entries. The resulting destinations for `[4,2,4,1,3]` are `[3,1,4,0,2]`. For example, the two 4s keep their original order, at output positions 3 and 4.
+
+Now use the delta to move each entry to its destination. In the matrix below, row \(k\) is an output position and column \(i\) is an input position. The one in each row says which value to copy:
+
+\[
+S_{ki}=\delta(\operatorname{rank}_i,k),\qquad
+Sa=
+\begin{bmatrix}
+0&0&0&1&0\\
+0&1&0&0&0\\
+0&0&0&0&1\\
+1&0&0&0&0\\
+0&0&1&0&0
+\end{bmatrix}
+\begin{bmatrix}4\\2\\4\\1\\3\end{bmatrix}
+=
+\begin{bmatrix}1\\2\\3\\4\\4\end{bmatrix}.
+\]
+
+The line `a[i] * delta(rank[i], k)` calculates that product without first making `S`. Finding the ranks still takes quadratic work. The notation is doing the dressing up, not the speeding up.
+
+### Palindrome
+
+[Palindrome](../examples/palindrome.ein) stores `racecar` as character codes. Compare position \(i\) in the top row with position \(6-i\) in the original word, shown in the middle row. The bottom row marks mismatches:
+
+\[
+\begin{array}{c|rrrrrrr}
+ &0&1&2&3&4&5&6\\\hline
+w_i&114&97&99&101&99&97&114\\
+w_{6-i}&114&97&99&101&99&97&114\\
+\text{differs?}&0&0&0&0&0&0&0
+\end{array}
+\]
+
+Here `mask` counts the true comparisons. It finds zero mismatches, so the program emits `true`.
+
+### Binary search
+
+[Binary search](../examples/binary-search.ein) looks for 9 in `[1,3,5,7,9,11,13]`. Each row shows the inclusive interval still in play, the middle index, and what it finds there:
+
+\[
+\begin{array}{c|c|c}
+\text{interval}&\text{middle index}&\text{value}\\\hline
+[0,6]&3&7\\
+[4,6]&5&11\\
+[4,4]&4&9
+\end{array}
+\]
+
+Seven is too low and eleven is too high. The program keeps the other half each time and emits the index `4`.
+
+### Matrix multiplication
+
+[Matrix multiplication](../examples/matmul.ein) is the full array expression from Section 1. Keep the output row and column; sum over the position that both inputs share.
+
+\[
+AB=
+\begin{bmatrix}1&2&3\\4&5&6\end{bmatrix}
+\begin{bmatrix}7&8\\9&10\\11&12\end{bmatrix}
+=\begin{bmatrix}58&64\\139&154\end{bmatrix}.
+\]
+
+For the bottom-right entry, `A[1, k] * B[k, 1]` adds \(4\cdot8+5\cdot10+6\cdot12=154\).
+
+### Gradient descent
+
+[Gradient descent](../examples/gradient-descent.ein) starts at \(x=10\) and tries to minimize \((x-3)^2\). Each iteration subtracts one tenth of the gradient supplied in the code:
+
+\[
+x_{t+1}=x_t-0.1\cdot2(x_t-3),\qquad
+10\to8.6\to7.48\to\cdots
+\]
+
+In exact arithmetic, each update leaves 80% of the previous distance to 3. After 74 updates the program reports `{x: 3.0000004717990665, n: 74}`, when the absolute gradient is below \(10^{-6}\). The derivative was supplied by hand, not calculated by the compiler.
+
+### Two-bar finite-element assembly
+
+[Finite-element assembly](../examples/fem.ein) combines each bar’s local stiffness in global node order.
 
 Take two bars in a line: bar 0 joins nodes 0 and 1, and bar 1 joins nodes 1 and 2. Each bar has unit axial stiffness. Its local matrix k maps its two end displacements to the corresponding nodal forces:
 
@@ -332,7 +458,47 @@ K=\begin{bmatrix}1&-1&0\\-1&2&-1\\0&-1&1\end{bmatrix},
 
 Node 1 belongs to both bars, so each adds 1 to its diagonal entry. Before the ends are fixed, translating all three nodes together stretches neither bar. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
 
-Gradient descent minimizes `(x-3)^2` using the analytic derivative `2*(x-3)` and a step size of 0.1. The checked run stops after 74 updates at approximately `3.0000004717990665`, satisfying the gradient tolerance. This example demonstrates recurrence; it does not implement automatic differentiation or claim convergence for arbitrary objectives.
+For example, the first bar’s selector reads nodes 0 and 1, and the second reads 1 and 2:
+
+\[
+P_0=\begin{bmatrix}1&0&0\\0&1&0\end{bmatrix},\qquad
+P_1=\begin{bmatrix}0&1&0\\0&0&1\end{bmatrix}.
+\]
+
+That also explains \(K_{02}=0\): neither bar contains both outer nodes.
+
+### Rule 110
+
+[Rule 110](../examples/rule110.ein) emits a space-time matrix: time runs down the rows, and cell position runs across the columns. The full matrix is 9 by 16; here are times 0 to 2 and columns 5 to 8 around the original live cell:
+
+\[
+\begin{array}{c|cccc}
+t\backslash i&5&6&7&8\\\hline
+0&0&0&1&0\\
+1&0&1&1&0\\
+2&1&1&1&0
+\end{array}
+\]
+
+At position 6, the first update sees `001`, so the 0 becomes 1. In the full matrix the ends wrap: at time 8, the last cell becomes 1 because it sees the first cell from time 7 as its right neighbor.
+
+### Conway’s Game of Life
+
+[Life](../examples/life.ein) stores the current generation as a matrix, not the whole time history. Here are rows 1 to 4 and columns 1 to 3 of the wrapping 16 by 16 board, before and after one step:
+
+\[
+\begin{bmatrix}
+0&1&0\\0&0&1\\1&1&1\\0&0&0
+\end{bmatrix}
+\longrightarrow
+\begin{bmatrix}
+0&0&0\\1&0&1\\0&1&1\\0&1&0
+\end{bmatrix}.
+\]
+
+The empty cell \((2,1)\) has three live neighbors, so it becomes 1. The live cell \((1,2)\) has only one, so it becomes 0. The source emits the starting board; the playground’s Step button applies the next-generation function. After four steps the glider has moved one row down and one column right.
+
+Additional examples cover delta simplification, reactive views, and SVG output.
 
 ## 6. Optimization and measurable disappointment
 
