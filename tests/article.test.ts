@@ -44,3 +44,30 @@ test('paper shows that select does not evaluate the unchosen branch', () => {
     });
   }
 });
+
+test('paper factorial follows the displayed first two transitions and exact result', () => {
+  const source = samples.find(sample => sample.includes('let result = iterate({n: 20n, value: 1n}'));
+  assert.ok(source);
+  const traced = source.replace('emit result.value;', [
+    'let first = step({n: 20n, value: 1n});',
+    'let second = step(first);',
+    'emit first.n;',
+    'emit first.value;',
+    'emit second.n;',
+    'emit second.value;',
+    'emit result.n;',
+    'emit result.value;',
+  ].join('\n'));
+  for (const optimize of [false, true]) {
+    assert.deepEqual(run(traced, {optimize}).output, [19n, 20n, 18n, 380n, 0n, 2432902008176640000n]);
+  }
+});
+
+test('paper scalar selection chooses a whole matrix rather than blending entries', () => {
+  const source = samples.find(sample => sample.includes('let chosen = select(true, A, B);'));
+  assert.ok(source);
+  for (const optimize of [false, true]) {
+    assert.deepEqual(plain(run(source, {optimize}).output), [[[10, 20], [30, 40]]]);
+    assert.deepEqual(plain(run(source.replace('select(true', 'select(false'), {optimize}).output), [[[1, 2], [3, 4]]]);
+  }
+});

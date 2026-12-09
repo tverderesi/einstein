@@ -124,7 +124,16 @@ The [bundled delta example](../examples/delta.ein) is the same program.
 
 ### An if-shaped calculation with matrices
 
-Suppose we want the diagonal from one matrix, `A`, and everything else from another, `B`. The delta tells us which entries are on the diagonal. Call its value `m`: when `m` is 1, `m * a + (1 - m) * b` keeps `a`; when `m` is 0, it keeps `b`. The same little calculation runs at every position.
+Take the diagonal from A and the rest from B:
+
+\[
+\begin{aligned}
+m_{ij} &= \delta_{ij},\\
+P_{ij} &= m_{ij} A_{ij} + (1-m_{ij}) B_{ij}.
+\end{aligned}
+\]
+
+Both indices are free: evaluate each entry separately, with no summation or contraction.
 
 ```einstein
 let A = [[10, 20], [30, 40]];
@@ -133,7 +142,14 @@ let picked[i, j] = delta(i, j) * A[i, j] + (1 - delta(i, j)) * B[i, j];
 emit picked;
 ```
 
-The result is `[[10, 2], [3, 40]]`. At `(0, 1)`, the delta is 0, so we get `0 * 20 + 1 * 2 = 2`. At `(1, 1)`, it is 1, so we get `1 * 40 + 0 * 4 = 40`. Both `i` and `j` are output positions, so there is no sum here, just a choice of values at each position.
+\[
+\begin{aligned}
+A &= \begin{bmatrix}10&20\\30&40\end{bmatrix},&
+B &= \begin{bmatrix}1&2\\3&4\end{bmatrix},\\
+m &= \begin{bmatrix}1&0\\0&1\end{bmatrix},&
+P &= \begin{bmatrix}10&2\\3&40\end{bmatrix}.
+\end{aligned}
+\]
 
 Multiplication by zero removes a value from the answer. It doesn’t promise to skip the computation that produces that value. We’ll use `select` for that in the next section.
 
@@ -161,13 +177,35 @@ let result = iterate({n: 20n, value: 1n}, step, done);
 emit result.value;
 ```
 
-This is where the language has something in common with lambda calculus, the mathematical model built around defining and applying functions. `fn step(s)` defines what to do with one state. Starting at `20n`, one application of `step` gives `{n: 19n, value: 20n}`; applying it again gives `{n: 18n, value: 380n}`. `iterate` keeps doing that until `done` is true. That is a connection to the calculus, not an implementation of the pure calculus: Einstein gives us integers, records, and `iterate` directly.
+Write the state as the pair (n, v). The named function `step` is F in tuple shorthand:
+
+\[
+\begin{aligned}
+F &= \lambda(n,v).\, (n-1,nv),\\
+s_0 &= (20,1),\\
+F(s_0) &= (19,20),\\
+F(F(s_0)) &= (18,380),\\
+s_{20} &= (0,20!) = (0,2432902008176640000).
+\end{aligned}
+\]
+
+Repeated function application is the lambda-calculus connection. Einstein supplies records, exact integers, and `iterate` directly, rather than implementing the pure calculus.
 
 For readable application chains, `x |> f(a)` passes x as the first argument to f, and pipelines associate left. This is conventional functional application syntax, not a new universality primitive.
 
 The `n` suffix denotes exact BigInt arithmetic. Finite memory remains finite memory; the universality statement concerns the conventional ideal semantics with unbounded resources. JavaScript Number counters would instead lose integer precision and invalidate a purported exact simulation at sufficiently large values.
 
-`select(test, a, b)` is the language’s actual `if`: do `a` when the test is true, otherwise do `b`. Unlike the matrix calculation above, it never evaluates the unchosen expression. For example, if there are no items, we can return zero without trying to divide by the item count:
+For `select`, the branch is chosen before its expression is evaluated:
+
+\[
+S(c)=
+\begin{cases}
+0 & c=0,\\
+\operatorname{trunc}(10/c) & c\ne 0.
+\end{cases}
+\]
+
+Only the chosen expression runs. Set c to zero:
 
 ```einstein
 let count = 0n;
@@ -175,7 +213,23 @@ let perItem = select(count == 0n, 0n, 10n / count);
 emit perItem;
 ```
 
-This returns `0n`. The division by zero never runs. A matrix mask can choose between two numeric values; it can’t make an invalid calculation safe just by multiplying its result by zero. The same distinction matters in the proof below: a zero counter is a signal to jump, not to attempt the decrement anyway.
+\[
+S(0)=0.
+\]
+
+The division never runs. A scalar `select` can choose a whole matrix, not mix its entries:
+
+```einstein
+let A = [[10, 20], [30, 40]];
+let B = [[1, 2], [3, 4]];
+let chosen = select(true, A, B);
+emit chosen;
+```
+
+\[
+\operatorname{select}(\mathrm{true},A,B)=A=
+\begin{bmatrix}10&20\\30&40\end{bmatrix}.
+\]
 
 ### 3.1 A universality proof that does not rely on a picture
 
