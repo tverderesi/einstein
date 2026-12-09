@@ -291,11 +291,15 @@ Type inference is partial. Literal categories and many shapes are inferred, but 
 
 ## 5. Useful computation, against our better judgment
 
-Each example links to its runnable source. A matrix below sometimes shows the decisions an expression makes, not an extra array the program has to build. All array positions in these examples start at zero.
+The code is next to the math it produces. Use **Try in playground** to run a block, or follow the example link for the original example. A matrix below sometimes shows the decisions an expression makes, not an extra array the program has to build. All array positions in these examples start at zero.
 
 ### Hello World
 
 [Hello World](../examples/hello.ein) emits `Hello, World! The boundary conditions have been satisfied.` No indices were harmed.
+
+```einstein
+emit "Hello, World! The boundary conditions have been satisfied.";
+```
 
 ### FizzBuzz
 
@@ -311,6 +315,15 @@ n & 15\mid n & 3\mid n & 5\mid n & \text{output}\\\hline
 \end{array}
 \]
 
+```einstein
+fn fizz(n) = select(n % 15 == 0, "FizzBuzz",
+  select(n % 3 == 0, "Fizz",
+    select(n % 5 == 0, "Buzz", str(n))));
+fn entry(i) = fizz(i + 1);
+let result = tabulate(30, entry);
+emit result;
+```
+
 These are four rows of decisions, not a matrix the program allocates. The nested `select` calls stop at the first match.
 
 ### Factorial and Fibonacci
@@ -321,11 +334,25 @@ These are four rows of decisions, not a matrix the program allocates. The nested
 (20,1)\to(19,20)\to(18,380)\to\cdots\to(0,20!).
 \]
 
+```einstein
+fn step(s) = {n: s.n - 1n, value: s.value * s.n};
+fn done(s) = s.n == 0n;
+let result = iterate({n: 20n, value: 1n}, step, done);
+emit result.value;
+```
+
 It emits `2432902008176640000n`. [Fibonacci](../examples/fibonacci.ein) keeps consecutive terms instead: move the second term into the first slot, and put the sum in the second.
 
 \[
 (a,b)\mapsto(b,a+b),\qquad (0,1)\to(1,1)\to(1,2)\to(2,3)\to\cdots
 \]
+
+```einstein
+fn step(s) = {n: s.n - 1n, a: s.b, b: s.a + s.b};
+fn done(s) = s.n == 0n;
+let result = iterate({n: 100n, a: 0n, b: 1n}, step, done);
+emit result.a;
+```
 
 After 100 updates the first slot holds `354224848179261915075n`.
 
@@ -337,6 +364,15 @@ After 100 updates the first slot holds `354224848179261915075n`.
 21\bmod3=0,\qquad
 [29\bmod2,\;29\bmod3,\;29\bmod4,\;29\bmod5]=[1,2,1,4].
 \]
+
+```einstein
+fn trial(n, d) = select(d * d > n, true,
+  select(n % d == 0, false, trial(n, d + 1)));
+fn prime(n) = n >= 2 && trial(n, 2);
+fn entry(i) = select(prime(i + 1), str(i + 1), "");
+let result = tabulate(30, entry);
+emit result;
+```
 
 The output has one slot per candidate from 1 through 30. The nonempty entries are `"2", "3", "5", "7", "11", "13", "17", "19", "23", "29"`; the other slots contain `""`.
 
@@ -361,6 +397,13 @@ Sa=
 \begin{bmatrix}1\\2\\3\\4\\4\end{bmatrix}.
 \]
 
+```einstein
+let a = [4, 2, 4, 1, 3];
+let rank[i] = mask(a[j] < a[i] || (a[j] == a[i] && j < i));
+let sorted[k: 5] = a[i] * delta(rank[i], k);
+emit sorted;
+```
+
 The line `a[i] * delta(rank[i], k)` calculates that product without first making `S`. Finding the ranks still takes quadratic work. The notation is doing the dressing up, not the speeding up.
 
 ### Palindrome
@@ -375,6 +418,12 @@ w_{6-i}&114&97&99&101&99&97&114\\
 \text{differs?}&0&0&0&0&0&0&0
 \end{array}
 \]
+
+```einstein
+let word = [114, 97, 99, 101, 99, 97, 114];
+let mismatch = mask(word[i] != word[6 - i]);
+emit mismatch == 0;
+```
 
 Here `mask` counts the true comparisons. It finds zero mismatches, so the program emits `true`.
 
@@ -391,6 +440,19 @@ Here `mask` counts the true comparisons. It finds zero mismatches, so the progra
 \end{array}
 \]
 
+```einstein
+let a = [1, 3, 5, 7, 9, 11, 13];
+fn mid(s) = floor((s.lo + s.hi) / 2);
+fn step(s) = select(a[mid(s)] == 9,
+  {lo: s.lo, hi: s.hi, found: mid(s)},
+  select(a[mid(s)] < 9,
+    {lo: mid(s) + 1, hi: s.hi, found: -1},
+    {lo: s.lo, hi: mid(s) - 1, found: -1}));
+fn done(s) = s.found >= 0 || s.lo > s.hi;
+let result = iterate({lo: 0, hi: 6, found: -1}, step, done);
+emit result.found;
+```
+
 Seven is too low and eleven is too high. The program keeps the other half each time and emits the index `4`.
 
 ### Matrix multiplication
@@ -404,6 +466,13 @@ AB=
 =\begin{bmatrix}58&64\\139&154\end{bmatrix}.
 \]
 
+```einstein
+let A = [[1, 2, 3], [4, 5, 6]];
+let B = [[7, 8], [9, 10], [11, 12]];
+let C[i, j] = A[i, k] * B[k, j];
+emit C;
+```
+
 For the bottom-right entry, `A[1, k] * B[k, 1]` adds \(4\cdot8+5\cdot10+6\cdot12=154\).
 
 ### Gradient descent
@@ -414,6 +483,13 @@ For the bottom-right entry, `A[1, k] * B[k, 1]` adds \(4\cdot8+5\cdot10+6\cdot12
 x_{t+1}=x_t-0.1\cdot2(x_t-3),\qquad
 10\to8.6\to7.48\to\cdots
 \]
+
+```einstein
+fn step(s) = {x: s.x - 0.1 * (2 * (s.x - 3)), n: s.n + 1};
+fn done(s) = abs(2 * (s.x - 3)) < 0.000001;
+let solution = iterate({x: 10, n: 0}, step, done, 1000);
+emit solution;
+```
 
 In exact arithmetic, each update leaves 80% of the previous distance to 3. After 74 updates the program reports `{x: 3.0000004717990665, n: 74}`, when the absolute gradient is below \(10^{-6}\). The derivative was supplied by hand, not calculated by the compiler.
 
@@ -441,6 +517,13 @@ K &= \sum_{e=0}^1 P_e^{\mathsf T} k P_e.
 \end{aligned}
 \]
 
+For example, the first bar’s selector reads nodes 0 and 1, and the second reads 1 and 2:
+
+\[
+P_0=\begin{bmatrix}1&0&0\\0&1&0\end{bmatrix},\qquad
+P_1=\begin{bmatrix}0&1&0\\0&0&1\end{bmatrix}.
+\]
+
 In the code, `Q` computes k times P for each bar, then the repeated indices sum the bars' contributions into K:
 
 ```einstein
@@ -458,13 +541,6 @@ K=\begin{bmatrix}1&-1&0\\-1&2&-1\\0&-1&1\end{bmatrix},
 
 Node 1 belongs to both bars, so each adds 1 to its diagonal entry. Before the ends are fixed, translating all three nodes together stretches neither bar. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
 
-For example, the first bar’s selector reads nodes 0 and 1, and the second reads 1 and 2:
-
-\[
-P_0=\begin{bmatrix}1&0&0\\0&1&0\end{bmatrix},\qquad
-P_1=\begin{bmatrix}0&1&0\\0&0&1\end{bmatrix}.
-\]
-
 That also explains \(K_{02}=0\): neither bar contains both outer nodes.
 
 ### Rule 110
@@ -479,6 +555,18 @@ t\backslash i&5&6&7&8\\\hline
 2&1&1&1&0
 \end{array}
 \]
+
+```einstein
+let initial = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+fn rule(l, c, r) = (1 - l) * c * r + l * (1 - c) * r +
+  l * c * (1 - r) + (1 - l) * c * (1 - r) +
+  (1 - l) * (1 - c) * r;
+fn value(t, i) = select(t == 0, initial[i],
+  rule(value(t - 1, (i + 15) % 16), value(t - 1, i),
+    value(t - 1, (i + 1) % 16)));
+let history = grid(9, 16, value);
+emit history;
+```
 
 At position 6, the first update sees `001`, so the 0 becomes 1. In the full matrix the ends wrap: at time 8, the last cell becomes 1 because it sees the first cell from time 7 as its right neighbor.
 
@@ -495,6 +583,25 @@ At position 6, the first update sees `001`, so the 0 becomes 1. In the full matr
 0&0&0\\1&0&1\\0&1&1\\0&1&0
 \end{bmatrix}.
 \]
+
+```einstein
+fn seed(i, j) = mask((i == 1 && j == 2) || (i == 2 && j == 3) ||
+  (i == 3 && j >= 1 && j <= 3));
+let initial = {cells: realize(grid(16, 16, seed)), generation: 0};
+fn c(cells, i, j) =
+  cells[(i + len(cells)) % len(cells), (j + len(cells)) % len(cells)];
+fn neighbors(cells, i, j) =
+  c(cells,i-1,j-1)+c(cells,i-1,j)+c(cells,i-1,j+1) +
+  c(cells,i,j-1)+c(cells,i,j+1) +
+  c(cells,i+1,j-1)+c(cells,i+1,j)+c(cells,i+1,j+1);
+fn next(i, j, cells) = mask(neighbors(cells,i,j)==3 ||
+  (c(cells,i,j)==1 && neighbors(cells,i,j)==2));
+fn update(s, event) = select(event.reset, initial,
+  {cells: realize(grid(len(s.cells), len(s.cells), next, s.cells)),
+   generation: s.generation + 1});
+fn render(s) = {tag: "automaton", cells: s.cells, generation: s.generation};
+emit render(initial);
+```
 
 The empty cell \((2,1)\) has three live neighbors, so it becomes 1. The live cell \((1,2)\) has only one, so it becomes 0. The source emits the starting board; the playground’s Step button applies the next-generation function. After four steps the glider has moved one row down and one column right.
 
