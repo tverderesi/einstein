@@ -174,7 +174,9 @@ A surprising consequence deserves emphasis: the universal subset needs no tensor
 
 Rule 110 starts with a row of zeros and ones. To make the next row, update every cell at once from three bits in the old row: its left neighbor, itself, and its right neighbor. For example, `101` makes the middle cell `1`, while `111` makes it `0`. List the outputs for neighborhoods `111` through `000` in descending binary order and you get `01101110`, or 110 in decimal.
 
-Cook proved Rule 110 universal under suitable computational encodings and backgrounds [2]. In our [bundled example](../examples/rule110.ein), the row is finite and wraps around: the first and last cells are neighbors. We test all eight neighborhood cases against the binary rule encoding.
+Cook arranged the starting row so that patterns moving through a repeating background collide in ways that implement a simple computing model called a cyclic tag system [2]. Because that model can simulate a Turing machine, so can Rule 110 with the right starting patterns.
+
+In our [bundled example](../examples/rule110.ein), the row is finite and wraps around: the first and last cells are neighbors. We test all eight neighborhood cases against the binary rule encoding.
 
 A fixed ring of sixteen Boolean cells has only 65,536 states. Drawing a longer history does not increase that state space. The demonstration therefore does not inherit Cook's universality proof. An actual reduction through Rule 110 would require an appropriate unbounded background representation and faithful computational encoding. We use the counter-machine construction for the theorem and reserve Rule 110 for its traditional purpose in experimental programming languages: making the output look reassuringly computational.
 
