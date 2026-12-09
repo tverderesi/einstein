@@ -10,13 +10,57 @@ We present Einstein, an experimental functional programming language combining f
 
 ## 1. A notation with an unfortunate lack of menus
 
-An index equation can encode a substantial computation in a small space:
+An **index** names a position. In Einstein code, the first position is
+`0`, so `A[0]` is the first element of a list and `A[0, 1]` is the second
+element of the first row of a matrix.
+
+Start with two vectors, `[1, 2, 3]` and `[4, 5, 6]`. Their **dot product**
+multiplies matching entries and adds the results. Einstein summation is
+shorthand for that addition: when an index such as `k` is repeated for
+summation, write the product without an explicit summation sign. Here is the
+shorthand next to an explicit sum, followed by its three terms:
+
+\[
+\begin{aligned}
+A_kB^k &= \sum_{k=0}^{2} A_kB^k \\
+       &= 1\cdot4 + 2\cdot5 + 3\cdot6 = 32.
+\end{aligned}
+\]
+
+The textbook tensor convention pairs a lower and an upper index. Einstein
+source uses ordinary bracketed positions instead. In this code `k` appears
+twice on the right and has no output position, so the result is a single number:
+
+```einstein
+let A = [1, 2, 3];
+let B = [4, 5, 6];
+let dot = A[k] * B[k];
+emit dot;
+```
+
+Now keep an output position. In `y[i] = M[i, k] * x[k]`, `i` is a **free
+index**: the left-hand side asks for one answer per row. Hold `i` fixed and
+sum over `k`, the shared column/vector position. For row `i = 0`,
+`[1, 2, 3]` times `[10, 20, 30]` gives
+`1 * 10 + 2 * 20 + 3 * 30 = 140`. The next row gives `320`:
+
+```einstein
+let M = [[1, 2, 3], [4, 5, 6]];
+let x = [10, 20, 30];
+let y[i] = M[i, k] * x[k];
+emit y;
+```
+
+Matrix multiplication keeps two output positions: `i` selects a row of
+`A`, `j` selects a column of `B`, and `k` is summed over their shared
+axis. In matrix-component shorthand:
 
 \[
 C_{ij}=A_{ik}B_{kj}.
 \]
 
-The free indices i and j describe the result's coordinates. The repeated index k describes a reduction. With finite compatible arrays, this is matrix multiplication. Written as Einstein source:
+Each output entry is itself a dot product. For example, `C[0, 0]` is
+`1 * 7 + 2 * 9 + 3 * 11 = 58`. Written as Einstein source:
 
 ```einstein
 let A = [[1, 2, 3], [4, 5, 6]];
@@ -47,13 +91,34 @@ C[f]=\sum_{c\in D}\phi(f,c).
 
 The compiler infers D from input tensor axes, checks agreement, and derives the output shape from the free indices. Explicit extents such as `i:4` allow generated domains even when no input supplies one. Repeated dummy indices must occur exactly twice in each outer additive term. Masks permit nonlinear pointwise expressions within a term; this is a specified language extension rather than a claim that all such expressions are multilinear tensor contractions.
 
-The Kronecker delta becomes a primitive equality indicator:
+The **Kronecker delta** is an equality indicator:
+`delta(i, k)` returns `1` if the two indices are equal and `0` otherwise.
+For instance `delta(2, 2)` is `1`, but `delta(2, 1)` is `0`.
+If you write its values as a square table, the ones form the main diagonal:
+it is the identity matrix. In a sum the delta keeps the matching term and
+zeros out the others when the values being multiplied are finite.
 
 ```einstein
 let A = [10, 20, 30, 40];
 let copied[i: 4] = delta(i, k) * A[k];
 emit copied;
 ```
+
+Here `i: 4` declares four output positions, `0` through `3`.
+The repeated `k` occurs in both `delta(i, k)` and `A[k]`, so it is summed
+over the four positions of `A`. For `i = 2`, the third output position,
+only `k = 2` contributes:
+
+\[
+\begin{aligned}
+\mathrm{copied}[2] &= 0\cdot10 + 0\cdot20 \\
+                    &\quad + 1\cdot30 + 0\cdot40 \\
+                    &= A[2] = 30.
+\end{aligned}
+\]
+
+Doing that for every `i` produces `[10, 20, 30, 40]`, a copy of `A`.
+The [bundled delta example](../examples/delta.ein) is the same program.
 
 The naive implementation performs the reduction. The optimized implementation can eliminate k for this certified finite literal vector. It does not allocate an identity matrix and then congratulate itself for multiplying by it.
 
@@ -107,7 +172,11 @@ A surprising consequence deserves emphasis: the universal subset needs no tensor
 
 ### 3.2 Rule 110 and the temptation of attractive triangles
 
-Cook proved Rule 110 universal under suitable computational encodings and backgrounds [2]. Our example implements its local truth table and a finite periodic simulation. All eight neighborhood cases are checked against the binary rule encoding.
+Rule 110 starts with a row of zeros and ones. To make the next row, update every cell at once from three bits in the old row: its left neighbor, itself, and its right neighbor. For example, `101` makes the middle cell `1`, while `111` makes it `0`. List the outputs for neighborhoods `111` through `000` in descending binary order and you get `01101110`, or 110 in decimal.
+
+Cook arranged the starting row so that patterns moving through a repeating background collide in ways that implement a simple computing model called a cyclic tag system [2]. Because that model can simulate a Turing machine, so can Rule 110 with the right starting patterns.
+
+In our [bundled example](../examples/rule110.ein), the row is finite and wraps around: the first and last cells are neighbors. We test all eight neighborhood cases against the binary rule encoding.
 
 A fixed ring of sixteen Boolean cells has only 65,536 states. Drawing a longer history does not increase that state space. The demonstration therefore does not inherit Cook's universality proof. An actual reduction through Rule 110 would require an appropriate unbounded background representation and faithful computational encoding. We use the counter-machine construction for the theorem and reserve Rule 110 for its traditional purpose in experimental programming languages: making the output look reassuringly computational.
 
