@@ -82,3 +82,87 @@ test('paper assembles both bars at the shared node and leaves rigid translation 
     assert.deepEqual(plain(run(translation, {optimize}).output), [[0, 0, 0]]);
   }
 });
+
+const example = (name: string) => readFileSync(`examples/${name}.ein`, 'utf8');
+
+test('worked examples pin text, exact recurrence results, and search', () => {
+  const names = ['hello', 'factorial', 'fibonacci', 'binary-search'];
+  const expected = ['Hello, World! The boundary conditions have been satisfied.',
+    2432902008176640000n, 354224848179261915075n, 4];
+  for (const optimize of [false, true]) {
+    assert.deepEqual(names.map(name => run(example(name), {optimize}).output[0]), expected);
+    const fib = example('fibonacci').replace('emit result.a;',
+      'let s1 = step({n: 100n, a: 0n, b: 1n});\nlet s2 = step(s1);\nlet s3 = step(s2);\nemit s1.a; emit s1.b; emit s2.a; emit s2.b; emit s3.a; emit s3.b;');
+    assert.deepEqual(run(fib, {optimize}).output, [1n, 1n, 1n, 2n, 2n, 3n]);
+  }
+});
+
+test('worked examples match the FizzBuzz rows, prime slots, and palindrome comparisons', () => {
+  for (const optimize of [false, true]) {
+    const [fizz] = plain(run(example('fizzbuzz'), {optimize}).output) as [string[]];
+    assert.equal(fizz.length, 30);
+    assert.deepEqual([0, 2, 4, 14, 29].map(i => fizz[i]), ['1', 'Fizz', 'Buzz', 'FizzBuzz', 'FizzBuzz']);
+    const [primes] = plain(run(example('primes'), {optimize}).output) as [string[]];
+    assert.deepEqual(primes, Array.from({length: 30}, (_, i) =>
+      [2,3,5,7,11,13,17,19,23,29].includes(i+1) ? String(i+1) : ''));
+    const palindrome = example('palindrome');
+    assert.deepEqual(run(palindrome, {optimize}).output, [true]);
+    const trace = palindrome.replace('emit mismatch == 0;', [
+      'let reversed[i: 7] = word[6 - i];',
+      'let differs[i: 7] = mask(word[i] != word[6 - i]);',
+      'emit word;',
+      'emit reversed;',
+      'emit differs;',
+    ].join('\n'));
+    const w = [114,97,99,101,99,97,114];
+    assert.deepEqual(plain(run(trace, {optimize}).output), [w, w, [0,0,0,0,0,0,0]]);
+  }
+});
+
+test('worked example sorting shows exactly the scatter matrix used by the ranks', () => {
+  const source = example('sorting').replace('emit sorted;', [
+    'let S[k: 5, i] = delta(rank[i], k);',
+    'emit rank;',
+    'emit S;',
+    'emit sorted;',
+  ].join('\n'));
+  for (const optimize of [false, true]) {
+    assert.deepEqual(plain(run(source, {optimize}).output), [
+      [3,1,4,0,2],
+      [[0,0,0,1,0],[0,1,0,0,0],[0,0,0,0,1],[1,0,0,0,0],[0,0,1,0,0]],
+      [1,2,3,4,4],
+    ]);
+  }
+});
+
+test('worked numerical and automata traces match actual example execution', () => {
+  for (const optimize of [false, true]) {
+    assert.deepEqual(plain(run(example('matmul'), {optimize}).output), [[[58,64],[139,154]]]);
+    const [descent] = plain(run(example('gradient-descent'), {optimize}).output);
+    assert.deepEqual(descent, {x: 3.0000004717990665, n: 74});
+    const [history] = plain(run(example('rule110'), {optimize}).output) as [number[][]];
+    assert.equal(history.length, 9);
+    assert.ok(history.every(row => row.length === 16));
+    assert.deepEqual(history.slice(0,3).map(row => row.slice(5,9)), [[0,0,1,0],[0,1,1,0],[1,1,1,0]]);
+    assert.equal(history[8][15], 1);
+    const source = example('life');
+    const moved = source.replace('emit render(initial);', [
+      'let e = {reset: false};',
+      'let s1 = update(initial, e);',
+      'let s2 = update(s1, e);',
+      'let s3 = update(s2, e);',
+      'let s4 = update(s3, e);',
+      'emit render(initial);',
+      'emit render(s1);',
+      'emit render(s4);',
+    ].join('\n'));
+    type Board = {cells: number[][]; generation: number};
+    const [start, next, final] = plain(run(moved, {optimize}).output) as Board[];
+    assert.deepEqual([start.generation,next.generation,final.generation], [0,1,4]);
+    const crop = (board: Board) => board.cells.slice(1,5).map(row=>row.slice(1,4));
+    assert.deepEqual(crop(start), [[0,1,0],[0,0,1],[1,1,1],[0,0,0]]);
+    assert.deepEqual(crop(next), [[0,0,0],[1,0,1],[0,1,1],[0,1,0]]);
+    const shift = start.cells.map((row,i) => row.map((_,j) => start.cells[(i+15)%16][(j+15)%16]));
+    assert.deepEqual(final.cells, shift);
+  }
+});
