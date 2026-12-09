@@ -24,3 +24,23 @@ test('paper keeps the delta example runnable and the distributed article in sync
   }
   assert.equal(readFileSync('dist/docs/ARTICLE.md', 'utf8'), paper);
 });
+
+test('paper makes a diagonal choice without summing away output positions', () => {
+  const source = samples.find(sample => sample.includes('let picked[i, j] = delta(i, j)'));
+  assert.ok(source);
+  for (const optimize of [false, true]) {
+    assert.deepEqual(plain(run(source, {optimize}).output), [[[10, 2], [3, 40]]]);
+  }
+});
+
+test('paper shows that select does not evaluate the unchosen branch', () => {
+  const source = samples.find(sample => sample.includes('let perItem = select('));
+  assert.ok(source);
+  for (const optimize of [false, true]) {
+    assert.deepEqual(run(source, {optimize}).output, [0n]);
+    assert.throws(() => run(source.replace('count == 0n', 'count != 0n'), {optimize}), {
+      name: 'RangeError',
+      message: /division by zero/i,
+    });
+  }
+});
