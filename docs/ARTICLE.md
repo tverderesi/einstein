@@ -10,6 +10,8 @@ We present Einstein, an experimental functional programming language combining f
 
 ## 1. A notation with an unfortunate lack of menus
 
+The idea is to write the relationship between array entries and let the language work out the loops. When you need a result that changes over time, you describe one step and say when to stop. The examples below keep those two jobs separate: calculating entries and deciding what happens next.
+
 An **index** names a position. In Einstein code, the first position is
 `0`, so `A[0]` is the first element of a list and `A[0, 1]` is the second
 element of the first row of a matrix.
@@ -120,7 +122,22 @@ only `k = 2` contributes:
 Doing that for every `i` produces `[10, 20, 30, 40]`, a copy of `A`.
 The [bundled delta example](../examples/delta.ein) is the same program.
 
-The naive implementation performs the reduction. The optimized implementation can eliminate k for this certified finite literal vector. It does not allocate an identity matrix and then congratulate itself for multiplying by it.
+### An if-shaped calculation with matrices
+
+Suppose we want the diagonal from one matrix, `A`, and everything else from another, `B`. The delta tells us which entries are on the diagonal. Call its value `m`: when `m` is 1, `m * a + (1 - m) * b` keeps `a`; when `m` is 0, it keeps `b`. The same little calculation runs at every position.
+
+```einstein
+let A = [[10, 20], [30, 40]];
+let B = [[1, 2], [3, 4]];
+let picked[i, j] = delta(i, j) * A[i, j] + (1 - delta(i, j)) * B[i, j];
+emit picked;
+```
+
+The result is `[[10, 2], [3, 40]]`. At `(0, 1)`, the delta is 0, so we get `0 * 20 + 1 * 2 = 2`. At `(1, 1)`, it is 1, so we get `1 * 40 + 0 * 4 = 40`. Both `i` and `j` are output positions, so there is no sum here, just a choice of values at each position.
+
+Multiplication by zero removes a value from the answer. It doesn’t promise to skip the computation that produces that value. We’ll use `select` for that in the next section.
+
+The naive implementation performs the reduction in the earlier copy example. The optimized implementation can eliminate k for this certified finite literal vector. It does not allocate an identity matrix and then congratulate itself for multiplying by it.
 
 There are subtleties. A rectangular delta can truncate or zero-extend a vector. Moreover, IEEE floating arithmetic gives `0 * Infinity = NaN`, so an algebraic identity over the reals does not automatically justify a JavaScript rewrite. The implemented optimizer declines rectangular, dynamic, and uncertified non-finite cases. Tests exercise these boundaries. The specification states the numeric domain instead of hiding the issue beneath the word “symbolic.”
 
@@ -144,11 +161,21 @@ let result = iterate({n: 20n, value: 1n}, step, done);
 emit result.value;
 ```
 
+This is where the language has something in common with lambda calculus, the mathematical model built around defining and applying functions. `fn step(s)` defines what to do with one state. Starting at `20n`, one application of `step` gives `{n: 19n, value: 20n}`; applying it again gives `{n: 18n, value: 380n}`. `iterate` keeps doing that until `done` is true. That is a connection to the calculus, not an implementation of the pure calculus: Einstein gives us integers, records, and `iterate` directly.
+
 For readable application chains, `x |> f(a)` passes x as the first argument to f, and pipelines associate left. This is conventional functional application syntax, not a new universality primitive.
 
 The `n` suffix denotes exact BigInt arithmetic. Finite memory remains finite memory; the universality statement concerns the conventional ideal semantics with unbounded resources. JavaScript Number counters would instead lose integer precision and invalidate a purported exact simulation at sufficiently large values.
 
-`select(predicate,a,b)` evaluates only the selected alternative. This matters for recursion and partial expressions. It is not eager multiplication by Boolean masks, and it is not honestly described as branchless. We have removed the `if` statement from the surface language, not conditional computation from the universe.
+`select(test, a, b)` is the language’s actual `if`: do `a` when the test is true, otherwise do `b`. Unlike the matrix calculation above, it never evaluates the unchosen expression. For example, if there are no items, we can return zero without trying to divide by the item count:
+
+```einstein
+let count = 0n;
+let perItem = select(count == 0n, 0n, 10n / count);
+emit perItem;
+```
+
+This returns `0n`. The division by zero never runs. A matrix mask can choose between two numeric values; it can’t make an invalid calculation safe just by multiplying its result by zero. The same distinction matters in the proof below: a zero counter is a signal to jump, not to attempt the decrement anyway.
 
 ### 3.1 A universality proof that does not rely on a picture
 
@@ -184,16 +211,27 @@ A fixed ring of sixteen Boolean cells has only 65,536 states. Drawing a longer h
 
 The compiler is written in TypeScript and targets JavaScript. It has no third-party package dependencies. Node.js 24 executes the TypeScript source using built-in type stripping; a build script writes browser-compatible JavaScript modules. This build is transpilation, not a static `tsc` validation step.
 
-The pipeline contains:
+The compiler is the translator between the equations and the code that runs. Take `let dot = A[k] * B[k]` from the first section. It sees that `k` is repeated, that no output position keeps `k`, and that both arrays agree on how many positions it can visit. For the vectors in that example, here’s the same calculation written by hand in JavaScript:
 
-1. A lexer with token offsets and a precedence-climbing expression parser.
-2. A discriminated AST for declarations, records, arrays, calls, and index expressions.
-3. Symbol, arity, literal shape, index occurrence, and domain-constraint analysis.
-4. A contraction IR with signed terms, free axes, and ordered reductions.
-5. Conservative rewrites and JavaScript expression generation.
-6. A runtime for checked access, lazy tensors, sparse literals, output conversion, and recurrence.
+```js
+let dot = 0;
+for (let k = 0; k < A.length; k++) {
+  dot += A[k] * B[k];
+}
+```
 
-Generated programs execute JavaScript expressions and runtime calls; they do not re-interpret their AST. The CLI can emit an ES module instead of immediately executing it. `inspect` displays contraction IR for readers who find a normal program insufficiently administrative.
+Both versions give `32`. The loop above shows the idea rather than the compiler’s exact output. The Einstein version gives the translator the same information through the indices, not through a loop counter you have to maintain. The practical payoff is small. The fun is putting the equation back in the code after all that effort to keep the two apart.
+
+The translation has six steps:
+
+1. Break the source into pieces such as names, brackets, and operators, then group them into expressions.
+2. Turn those expressions into a tree that records what the program says.
+3. Check the names and function arguments, work out array sizes where possible, and check that shared indices agree.
+4. Make an internal plan for an index equation: which positions to return, which positions to sum, and which terms add or subtract.
+5. Simplify the plan only when the rewrite is safe, then write JavaScript.
+6. Use helper functions for array access, delayed calculation of entries, sparse literals, output, and repeated state updates.
+
+The generated JavaScript runs directly with those helpers; it doesn’t walk the source tree again. The CLI can save it as an ES module instead of running it immediately. `inspect` shows the internal equation plan, for anyone who wants to see where the missing loop went.
 
 Type inference is partial. Literal categories and many shapes are inferred, but recursive function signatures, record-field types, and dynamic builtin results may remain unknown. Some failures remain runtime failures. There is no claim of a complete static type system or a type-soundness theorem. Diagnostics are useful but not yet source-mapped across all semantic passes.
 
