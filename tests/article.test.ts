@@ -71,3 +71,14 @@ test('paper scalar selection chooses a whole matrix rather than blending entries
     assert.deepEqual(plain(run(source.replace('select(true', 'select(false'), {optimize}).output), [[[1, 2], [3, 4]]]);
   }
 });
+
+test('paper assembles both bars at the shared node and leaves rigid translation unstiffened', () => {
+  const source = samples.find(sample => sample.includes('let K[i, j] = P[e, a, i] * Q[e, a, j];'));
+  assert.ok(source);
+  for (const optimize of [false, true]) {
+    const matrix = [[1, -1, 0], [-1, 2, -1], [0, -1, 1]];
+    assert.deepEqual(plain(run(source, {optimize}).output), [matrix]);
+    const translation = source.replace('emit K;', 'let one = [1, 1, 1];\nlet f[i] = K[i, j] * one[j];\nemit f;');
+    assert.deepEqual(plain(run(translation, {optimize}).output), [[0, 0, 0]]);
+  }
+});
