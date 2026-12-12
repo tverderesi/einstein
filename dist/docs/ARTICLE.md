@@ -10,13 +10,59 @@ We present Einstein, an experimental functional programming language combining f
 
 ## 1. A notation with an unfortunate lack of menus
 
-An index equation can encode a substantial computation in a small space:
+The idea is to write the relationship between array entries and let the language work out the loops. When you need a result that changes over time, you describe one step and say when to stop. The examples below keep those two jobs separate: calculating entries and deciding what happens next.
+
+An **index** names a position. In Einstein code, the first position is
+`0`, so `A[0]` is the first element of a list and `A[0, 1]` is the second
+element of the first row of a matrix.
+
+Start with two vectors, `[1, 2, 3]` and `[4, 5, 6]`. Their **dot product**
+multiplies matching entries and adds the results. Einstein summation is
+shorthand for that addition: when an index such as `k` is repeated for
+summation, write the product without an explicit summation sign. Here is the
+shorthand next to an explicit sum, followed by its three terms:
+
+\[
+\begin{aligned}
+A_kB^k &= \sum_{k=0}^{2} A_kB^k \\
+       &= 1\cdot4 + 2\cdot5 + 3\cdot6 = 32.
+\end{aligned}
+\]
+
+The textbook tensor convention pairs a lower and an upper index. Einstein
+source uses ordinary bracketed positions instead. In this code `k` appears
+twice on the right and has no output position, so the result is a single number:
+
+```einstein
+let A = [1, 2, 3];
+let B = [4, 5, 6];
+let dot = A[k] * B[k];
+emit dot;
+```
+
+Now keep an output position. In `y[i] = M[i, k] * x[k]`, `i` is a **free
+index**: the left-hand side asks for one answer per row. Hold `i` fixed and
+sum over `k`, the shared column/vector position. For row `i = 0`,
+`[1, 2, 3]` times `[10, 20, 30]` gives
+`1 * 10 + 2 * 20 + 3 * 30 = 140`. The next row gives `320`:
+
+```einstein
+let M = [[1, 2, 3], [4, 5, 6]];
+let x = [10, 20, 30];
+let y[i] = M[i, k] * x[k];
+emit y;
+```
+
+Matrix multiplication keeps two output positions: `i` selects a row of
+`A`, `j` selects a column of `B`, and `k` is summed over their shared
+axis. In matrix-component shorthand:
 
 \[
 C_{ij}=A_{ik}B_{kj}.
 \]
 
-The free indices i and j describe the result's coordinates. The repeated index k describes a reduction. With finite compatible arrays, this is matrix multiplication. Written as Einstein source:
+Each output entry is itself a dot product. For example, `C[0, 0]` is
+`1 * 7 + 2 * 9 + 3 * 11 = 58`. Written as Einstein source:
 
 ```einstein
 let A = [[1, 2, 3], [4, 5, 6]];
@@ -47,7 +93,12 @@ C[f]=\sum_{c\in D}\phi(f,c).
 
 The compiler infers D from input tensor axes, checks agreement, and derives the output shape from the free indices. Explicit extents such as `i:4` allow generated domains even when no input supplies one. Repeated dummy indices must occur exactly twice in each outer additive term. Masks permit nonlinear pointwise expressions within a term; this is a specified language extension rather than a claim that all such expressions are multilinear tensor contractions.
 
-The Kronecker delta becomes a primitive equality indicator:
+The **Kronecker delta** is an equality indicator:
+`delta(i, k)` returns `1` if the two indices are equal and `0` otherwise.
+For instance `delta(2, 2)` is `1`, but `delta(2, 1)` is `0`.
+If you write its values as a square table, the ones form the main diagonal:
+it is the identity matrix. In a sum the delta keeps the matching term and
+zeros out the others when the values being multiplied are finite.
 
 ```einstein
 let A = [10, 20, 30, 40];
@@ -55,7 +106,54 @@ let copied[i: 4] = delta(i, k) * A[k];
 emit copied;
 ```
 
-The naive implementation performs the reduction. The optimized implementation can eliminate k for this certified finite literal vector. It does not allocate an identity matrix and then congratulate itself for multiplying by it.
+Here `i: 4` declares four output positions, `0` through `3`.
+The repeated `k` occurs in both `delta(i, k)` and `A[k]`, so it is summed
+over the four positions of `A`. For `i = 2`, the third output position,
+only `k = 2` contributes:
+
+\[
+\begin{aligned}
+\mathrm{copied}[2] &= 0\cdot10 + 0\cdot20 \\
+                    &\quad + 1\cdot30 + 0\cdot40 \\
+                    &= A[2] = 30.
+\end{aligned}
+\]
+
+Doing that for every `i` produces `[10, 20, 30, 40]`, a copy of `A`.
+The [bundled delta example](../examples/delta.ein) is the same program.
+
+### An if-shaped calculation with matrices
+
+Take the diagonal from A and the rest from B:
+
+\[
+\begin{aligned}
+m_{ij} &= \delta_{ij},\\
+P_{ij} &= m_{ij} A_{ij} + (1-m_{ij}) B_{ij}.
+\end{aligned}
+\]
+
+Both indices are free: evaluate each entry separately, with no summation or contraction.
+
+```einstein
+let A = [[10, 20], [30, 40]];
+let B = [[1, 2], [3, 4]];
+let picked[i, j] = delta(i, j) * A[i, j] + (1 - delta(i, j)) * B[i, j];
+emit picked;
+```
+
+\[
+\begin{aligned}
+A &= \begin{bmatrix}10&20\\30&40\end{bmatrix},&
+B &= \begin{bmatrix}1&2\\3&4\end{bmatrix},\\
+m &= \begin{bmatrix}1&0\\0&1\end{bmatrix},&
+P &= \begin{bmatrix}10&2\\3&40\end{bmatrix}.
+\end{aligned}
+\]
+
+Multiplication by zero removes a value from the answer. It doesn’t promise to skip the computation that produces that value. We’ll use `select` for that in the next section.
+
+The naive implementation performs the reduction in the earlier copy example. The optimized implementation can eliminate k for this certified finite literal vector. It does not allocate an identity matrix and then congratulate itself for multiplying by it.
 
 There are subtleties. A rectangular delta can truncate or zero-extend a vector. Moreover, IEEE floating arithmetic gives `0 * Infinity = NaN`, so an algebraic identity over the reals does not automatically justify a JavaScript rewrite. The implemented optimizer declines rectangular, dynamic, and uncertified non-finite cases. Tests exercise these boundaries. The specification states the numeric domain instead of hiding the issue beneath the word “symbolic.”
 
@@ -79,11 +177,59 @@ let result = iterate({n: 20n, value: 1n}, step, done);
 emit result.value;
 ```
 
+Write the state as the pair (n, v). The named function `step` is F in tuple shorthand:
+
+\[
+\begin{aligned}
+F &= \lambda(n,v).\, (n-1,nv),\\
+s_0 &= (20,1),\\
+F(s_0) &= (19,20),\\
+F(F(s_0)) &= (18,380),\\
+s_{20} &= (0,20!) = (0,2432902008176640000).
+\end{aligned}
+\]
+
+Repeated function application is the lambda-calculus connection. Einstein supplies records, exact integers, and `iterate` directly, rather than implementing the pure calculus.
+
 For readable application chains, `x |> f(a)` passes x as the first argument to f, and pipelines associate left. This is conventional functional application syntax, not a new universality primitive.
 
 The `n` suffix denotes exact BigInt arithmetic. Finite memory remains finite memory; the universality statement concerns the conventional ideal semantics with unbounded resources. JavaScript Number counters would instead lose integer precision and invalidate a purported exact simulation at sufficiently large values.
 
-`select(predicate,a,b)` evaluates only the selected alternative. This matters for recursion and partial expressions. It is not eager multiplication by Boolean masks, and it is not honestly described as branchless. We have removed the `if` statement from the surface language, not conditional computation from the universe.
+For `select`, the branch is chosen before its expression is evaluated:
+
+\[
+S(c)=
+\begin{cases}
+0 & c=0,\\
+\operatorname{trunc}(10/c) & c\ne 0.
+\end{cases}
+\]
+
+Only the chosen expression runs. Set c to zero:
+
+```einstein
+let count = 0n;
+let perItem = select(count == 0n, 0n, 10n / count);
+emit perItem;
+```
+
+\[
+S(0)=0.
+\]
+
+The division never runs. A scalar `select` can choose a whole matrix, not mix its entries:
+
+```einstein
+let A = [[10, 20], [30, 40]];
+let B = [[1, 2], [3, 4]];
+let chosen = select(true, A, B);
+emit chosen;
+```
+
+\[
+\operatorname{select}(\mathrm{true},A,B)=A=
+\begin{bmatrix}10&20\\30&40\end{bmatrix}.
+\]
 
 ### 3.1 A universality proof that does not rely on a picture
 
@@ -107,7 +253,11 @@ A surprising consequence deserves emphasis: the universal subset needs no tensor
 
 ### 3.2 Rule 110 and the temptation of attractive triangles
 
-Cook proved Rule 110 universal under suitable computational encodings and backgrounds [2]. Our example implements its local truth table and a finite periodic simulation. All eight neighborhood cases are checked against the binary rule encoding.
+Rule 110 starts with a row of zeros and ones. To make the next row, update every cell at once from three bits in the old row: its left neighbor, itself, and its right neighbor. For example, `101` makes the middle cell `1`, while `111` makes it `0`. List the outputs for neighborhoods `111` through `000` in descending binary order and you get `01101110`, or 110 in decimal.
+
+Cook arranged the starting row so that patterns moving through a repeating background collide in ways that implement a simple computing model called a cyclic tag system [2]. Because that model can simulate a Turing machine, so can Rule 110 with the right starting patterns.
+
+In our [bundled example](../examples/rule110.ein), the row is finite and wraps around: the first and last cells are neighbors. We test all eight neighborhood cases against the binary rule encoding.
 
 A fixed ring of sixteen Boolean cells has only 65,536 states. Drawing a longer history does not increase that state space. The demonstration therefore does not inherit Cook's universality proof. An actual reduction through Rule 110 would require an appropriate unbounded background representation and faithful computational encoding. We use the counter-machine construction for the theorem and reserve Rule 110 for its traditional purpose in experimental programming languages: making the output look reassuringly computational.
 
@@ -115,33 +265,266 @@ A fixed ring of sixteen Boolean cells has only 65,536 states. Drawing a longer h
 
 The compiler is written in TypeScript and targets JavaScript. It has no third-party package dependencies. Node.js 24 executes the TypeScript source using built-in type stripping; a build script writes browser-compatible JavaScript modules. This build is transpilation, not a static `tsc` validation step.
 
-The pipeline contains:
+The compiler is the translator between the equations and the code that runs. Take `let dot = A[k] * B[k]` from the first section. It sees that `k` is repeated, that no output position keeps `k`, and that both arrays agree on how many positions it can visit. For the vectors in that example, here’s the same calculation written by hand in JavaScript:
 
-1. A lexer with token offsets and a precedence-climbing expression parser.
-2. A discriminated AST for declarations, records, arrays, calls, and index expressions.
-3. Symbol, arity, literal shape, index occurrence, and domain-constraint analysis.
-4. A contraction IR with signed terms, free axes, and ordered reductions.
-5. Conservative rewrites and JavaScript expression generation.
-6. A runtime for checked access, lazy tensors, sparse literals, output conversion, and recurrence.
+```js
+let dot = 0;
+for (let k = 0; k < A.length; k++) {
+  dot += A[k] * B[k];
+}
+```
 
-Generated programs execute JavaScript expressions and runtime calls; they do not re-interpret their AST. The CLI can emit an ES module instead of immediately executing it. `inspect` displays contraction IR for readers who find a normal program insufficiently administrative.
+Both versions give `32`. The loop above shows the idea rather than the compiler’s exact output. The Einstein version gives the translator the same information through the indices, not through a loop counter you have to maintain. The practical payoff is small. The fun is putting the equation back in the code after all that effort to keep the two apart.
+
+The translation has six steps:
+
+1. Break the source into pieces such as names, brackets, and operators, then group them into expressions.
+2. Turn those expressions into a tree that records what the program says.
+3. Check the names and function arguments, work out array sizes where possible, and check that shared indices agree.
+4. Make an internal plan for an index equation: which positions to return, which positions to sum, and which terms add or subtract.
+5. Simplify the plan only when the rewrite is safe, then write JavaScript.
+6. Use helper functions for array access, delayed calculation of entries, sparse literals, output, and repeated state updates.
+
+The generated JavaScript runs directly with those helpers; it doesn’t walk the source tree again. The CLI can save it as an ES module instead of running it immediately. `inspect` shows the internal equation plan, for anyone who wants to see where the missing loop went.
 
 Type inference is partial. Literal categories and many shapes are inferred, but recursive function signatures, record-field types, and dynamic builtin results may remain unknown. Some failures remain runtime failures. There is no claim of a complete static type system or a type-soundness theorem. Diagnostics are useful but not yet source-mapped across all semantic passes.
 
 ## 5. Useful computation, against our better judgment
 
-The repository includes executable examples for Hello World, FizzBuzz, factorial, Fibonacci, prime testing, sorting, palindrome detection, binary search, matrix multiplication, gradient descent, finite-element stiffness assembly, Rule 110, and Conway's Game of Life. Additional examples demonstrate delta simplification, reactive views, and SVG output.
+The code is next to the math it produces. Use **Try in playground** to run a block, or follow the example link for the original example. A matrix below sometimes shows the decisions an expression makes, not an extra array the program has to build. All array positions in these examples start at zero.
 
-Sorting uses stable destination ranks: count entries with a smaller value, breaking equal-value ties by original position, then scatter with an equality indicator. This costs quadratic work. Nobody should replace a production sort with it merely because the indices are aligned attractively.
+### Hello World
 
-Finite-element assembly is less unnatural. For two unit axial bar elements with local stiffness
+[Hello World](../examples/hello.ein) emits `Hello, World! The boundary conditions have been satisfied.` No indices were harmed.
+
+```einstein
+emit "Hello, World! The boundary conditions have been satisfied.";
+```
+
+### FizzBuzz
+
+[FizzBuzz](../examples/fizzbuzz.ein) uses `i + 1` to try the numbers 1 through 30. Check divisibility by 15, 3, and 5 in that order. A 1 means the test passes; the first 1 in a row picks the label. With no 1, return the number as text.
 
 \[
-k=\begin{bmatrix}1&-1\\-1&1\end{bmatrix},
-\qquad K_{ij}=\sum_{e,a,b}P_{eai}k_{ab}P_{ebj},
+\begin{array}{c|ccc|l}
+n & 15\mid n & 3\mid n & 5\mid n & \text{output}\\\hline
+1 & 0&0&0&\text{"1"}\\
+3 & 0&1&0&\text{Fizz}\\
+5 & 0&0&1&\text{Buzz}\\
+15& 1&1&1&\text{FizzBuzz}
+\end{array}
 \]
 
-the example computes:
+```einstein
+fn fizz(n) = select(n % 15 == 0, "FizzBuzz",
+  select(n % 3 == 0, "Fizz",
+    select(n % 5 == 0, "Buzz", str(n))));
+fn entry(i) = fizz(i + 1);
+let result = tabulate(30, entry);
+emit result;
+```
+
+These are four rows of decisions, not a matrix the program allocates. The nested `select` calls stop at the first match.
+
+### Factorial and Fibonacci
+
+[Factorial](../examples/factorial.ein) repeats the step from Section 3. The current counter multiplies the accumulator before decreasing:
+
+\[
+(20,1)\to(19,20)\to(18,380)\to\cdots\to(0,20!).
+\]
+
+```einstein
+fn step(s) = {n: s.n - 1n, value: s.value * s.n};
+fn done(s) = s.n == 0n;
+let result = iterate({n: 20n, value: 1n}, step, done);
+emit result.value;
+```
+
+It emits `2432902008176640000n`. [Fibonacci](../examples/fibonacci.ein) keeps consecutive terms instead: move the second term into the first slot, and put the sum in the second.
+
+\[
+(a,b)\mapsto(b,a+b),\qquad (0,1)\to(1,1)\to(1,2)\to(2,3)\to\cdots
+\]
+
+```einstein
+fn step(s) = {n: s.n - 1n, a: s.b, b: s.a + s.b};
+fn done(s) = s.n == 0n;
+let result = iterate({n: 100n, a: 0n, b: 1n}, step, done);
+emit result.a;
+```
+
+After 100 updates the first slot holds `354224848179261915075n`.
+
+### Prime testing
+
+[Prime testing](../examples/primes.ein) starts with divisor 2, rejects if the remainder is zero, and stops when the divisor squared exceeds the candidate. For 21, the test at 3 rejects it. For 29, none of 2 through 5 divides it, and \(6^2>29\).
+
+\[
+21\bmod3=0,\qquad
+[29\bmod2,\;29\bmod3,\;29\bmod4,\;29\bmod5]=[1,2,1,4].
+\]
+
+```einstein
+fn trial(n, d) = select(d * d > n, true,
+  select(n % d == 0, false, trial(n, d + 1)));
+fn prime(n) = n >= 2 && trial(n, 2);
+fn entry(i) = select(prime(i + 1), str(i + 1), "");
+let result = tabulate(30, entry);
+emit result;
+```
+
+The output has one slot per candidate from 1 through 30. The nonempty entries are `"2", "3", "5", "7", "11", "13", "17", "19", "23", "29"`; the other slots contain `""`.
+
+### Sorting
+
+[Sorting](../examples/sorting.ein) counts smaller entries and earlier equal entries. The resulting destinations for `[4,2,4,1,3]` are `[3,1,4,0,2]`. For example, the two 4s keep their original order, at output positions 3 and 4.
+
+Now use the delta to move each entry to its destination. In the matrix below, row \(k\) is an output position and column \(i\) is an input position. The one in each row says which value to copy:
+
+\[
+S_{ki}=\delta(\operatorname{rank}_i,k),\qquad
+Sa=
+\begin{bmatrix}
+0&0&0&1&0\\
+0&1&0&0&0\\
+0&0&0&0&1\\
+1&0&0&0&0\\
+0&0&1&0&0
+\end{bmatrix}
+\begin{bmatrix}4\\2\\4\\1\\3\end{bmatrix}
+=
+\begin{bmatrix}1\\2\\3\\4\\4\end{bmatrix}.
+\]
+
+```einstein
+let a = [4, 2, 4, 1, 3];
+let rank[i] = mask(a[j] < a[i] || (a[j] == a[i] && j < i));
+let sorted[k: 5] = a[i] * delta(rank[i], k);
+emit sorted;
+```
+
+The line `a[i] * delta(rank[i], k)` calculates that product without first making `S`. Finding the ranks still takes quadratic work. The notation is doing the dressing up, not the speeding up.
+
+### Palindrome
+
+[Palindrome](../examples/palindrome.ein) stores `racecar` as character codes. Compare position \(i\) in the top row with position \(6-i\) in the original word, shown in the middle row. The bottom row marks mismatches:
+
+\[
+\begin{array}{c|rrrrrrr}
+ &0&1&2&3&4&5&6\\\hline
+w_i&114&97&99&101&99&97&114\\
+w_{6-i}&114&97&99&101&99&97&114\\
+\text{differs?}&0&0&0&0&0&0&0
+\end{array}
+\]
+
+```einstein
+let word = [114, 97, 99, 101, 99, 97, 114];
+let mismatch = mask(word[i] != word[6 - i]);
+emit mismatch == 0;
+```
+
+Here `mask` counts the true comparisons. It finds zero mismatches, so the program emits `true`.
+
+### Binary search
+
+[Binary search](../examples/binary-search.ein) looks for 9 in `[1,3,5,7,9,11,13]`. Each row shows the inclusive interval still in play, the middle index, and what it finds there:
+
+\[
+\begin{array}{c|c|c}
+\text{interval}&\text{middle index}&\text{value}\\\hline
+[0,6]&3&7\\
+[4,6]&5&11\\
+[4,4]&4&9
+\end{array}
+\]
+
+```einstein
+let a = [1, 3, 5, 7, 9, 11, 13];
+fn mid(s) = floor((s.lo + s.hi) / 2);
+fn step(s) = select(a[mid(s)] == 9,
+  {lo: s.lo, hi: s.hi, found: mid(s)},
+  select(a[mid(s)] < 9,
+    {lo: mid(s) + 1, hi: s.hi, found: -1},
+    {lo: s.lo, hi: mid(s) - 1, found: -1}));
+fn done(s) = s.found >= 0 || s.lo > s.hi;
+let result = iterate({lo: 0, hi: 6, found: -1}, step, done);
+emit result.found;
+```
+
+Seven is too low and eleven is too high. The program keeps the other half each time and emits the index `4`.
+
+### Matrix multiplication
+
+[Matrix multiplication](../examples/matmul.ein) is the full array expression from Section 1. Keep the output row and column; sum over the position that both inputs share.
+
+\[
+AB=
+\begin{bmatrix}1&2&3\\4&5&6\end{bmatrix}
+\begin{bmatrix}7&8\\9&10\\11&12\end{bmatrix}
+=\begin{bmatrix}58&64\\139&154\end{bmatrix}.
+\]
+
+```einstein
+let A = [[1, 2, 3], [4, 5, 6]];
+let B = [[7, 8], [9, 10], [11, 12]];
+let C[i, j] = A[i, k] * B[k, j];
+emit C;
+```
+
+For the bottom-right entry, `A[1, k] * B[k, 1]` adds \(4\cdot8+5\cdot10+6\cdot12=154\).
+
+### Gradient descent
+
+[Gradient descent](../examples/gradient-descent.ein) starts at \(x=10\) and tries to minimize \((x-3)^2\). Each iteration subtracts one tenth of the gradient supplied in the code:
+
+\[
+x_{t+1}=x_t-0.1\cdot2(x_t-3),\qquad
+10\to8.6\to7.48\to\cdots
+\]
+
+```einstein
+fn step(s) = {x: s.x - 0.1 * (2 * (s.x - 3)), n: s.n + 1};
+fn done(s) = abs(2 * (s.x - 3)) < 0.000001;
+let solution = iterate({x: 10, n: 0}, step, done, 1000);
+emit solution;
+```
+
+In exact arithmetic, each update leaves 80% of the previous distance to 3. After 74 updates the program reports `{x: 3.0000004717990665, n: 74}`, when the absolute gradient is below \(10^{-6}\). The derivative was supplied by hand, not calculated by the compiler.
+
+### Two-bar finite-element assembly
+
+[Finite-element assembly](../examples/fem.ein) combines each bar’s local stiffness in global node order.
+
+Take two bars in a line: bar 0 joins nodes 0 and 1, and bar 1 joins nodes 1 and 2. Each bar has unit axial stiffness. Its local matrix k maps its two end displacements to the corresponding nodal forces:
+
+\[
+\begin{aligned}
+0 &\xleftrightarrow{\text{bar }0} 1 \xleftrightarrow{\text{bar }1} 2,\\
+f_e &= k u_e,\qquad
+k=\begin{bmatrix}1&-1\\-1&1\end{bmatrix}.
+\end{aligned}
+\]
+
+Let u be the three node displacements. The matrix P for each bar picks out its two ends; its transpose puts the two forces back at those same nodes:
+
+\[
+\begin{aligned}
+u_0^{\mathrm{bar}} &= P_0 u = (u_0,u_1)^{\mathsf T},\\
+u_1^{\mathrm{bar}} &= P_1 u = (u_1,u_2)^{\mathsf T},\\
+K &= \sum_{e=0}^1 P_e^{\mathsf T} k P_e.
+\end{aligned}
+\]
+
+For example, the first bar’s selector reads nodes 0 and 1, and the second reads 1 and 2:
+
+\[
+P_0=\begin{bmatrix}1&0&0\\0&1&0\end{bmatrix},\qquad
+P_1=\begin{bmatrix}0&1&0\\0&0&1\end{bmatrix}.
+\]
+
+In the code, `Q` computes k times P for each bar, then the repeated indices sum the bars' contributions into K:
 
 ```einstein
 let P = [[[1, 0, 0], [0, 1, 0]], [[0, 1, 0], [0, 0, 1]]];
@@ -151,9 +534,78 @@ let K[i, j] = P[e, a, i] * Q[e, a, j];
 emit K;
 ```
 
-The output is `[[1,-1,0],[-1,2,-1],[0,-1,1]]`. Its rigid-translation null mode is physically appropriate before boundary conditions are applied. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
+\[
+K=\begin{bmatrix}1&-1&0\\-1&2&-1\\0&-1&1\end{bmatrix},
+\qquad K_{11}=1+1=2.
+\]
 
-Gradient descent minimizes `(x-3)^2` using the analytic derivative `2*(x-3)` and a step size of 0.1. The checked run stops after 74 updates at approximately `3.0000004717990665`, satisfying the gradient tolerance. This example demonstrates recurrence; it does not implement automatic differentiation or claim convergence for arbitrary objectives.
+Node 1 belongs to both bars, so each adds 1 to its diagonal entry. Before the ends are fixed, translating all three nodes together stretches neither bar. The language finally encounters a problem for which its notation is helpful, and responds with visible discomfort.
+
+That also explains \(K_{02}=0\): neither bar contains both outer nodes.
+
+### Rule 110
+
+[Rule 110](../examples/rule110.ein) emits a space-time matrix: time runs down the rows, and cell position runs across the columns. The full matrix is 9 by 16; here are times 0 to 2 and columns 5 to 8 around the original live cell:
+
+\[
+\begin{array}{c|cccc}
+t\backslash i&5&6&7&8\\\hline
+0&0&0&1&0\\
+1&0&1&1&0\\
+2&1&1&1&0
+\end{array}
+\]
+
+```einstein
+let initial = [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, 0, 0];
+fn rule(l, c, r) = (1 - l) * c * r + l * (1 - c) * r +
+  l * c * (1 - r) + (1 - l) * c * (1 - r) +
+  (1 - l) * (1 - c) * r;
+fn value(t, i) = select(t == 0, initial[i],
+  rule(value(t - 1, (i + 15) % 16), value(t - 1, i),
+    value(t - 1, (i + 1) % 16)));
+let history = grid(9, 16, value);
+emit history;
+```
+
+At position 6, the first update sees `001`, so the 0 becomes 1. In the full matrix the ends wrap: at time 8, the last cell becomes 1 because it sees the first cell from time 7 as its right neighbor.
+
+### Conway’s Game of Life
+
+[Life](../examples/life.ein) stores the current generation as a matrix, not the whole time history. Here are rows 1 to 4 and columns 1 to 3 of the wrapping 16 by 16 board, before and after one step:
+
+\[
+\begin{bmatrix}
+0&1&0\\0&0&1\\1&1&1\\0&0&0
+\end{bmatrix}
+\longrightarrow
+\begin{bmatrix}
+0&0&0\\1&0&1\\0&1&1\\0&1&0
+\end{bmatrix}.
+\]
+
+```einstein
+fn seed(i, j) = mask((i == 1 && j == 2) || (i == 2 && j == 3) ||
+  (i == 3 && j >= 1 && j <= 3));
+let initial = {cells: realize(grid(16, 16, seed)), generation: 0};
+fn c(cells, i, j) =
+  cells[(i + len(cells)) % len(cells), (j + len(cells)) % len(cells)];
+fn neighbors(cells, i, j) =
+  c(cells,i-1,j-1)+c(cells,i-1,j)+c(cells,i-1,j+1) +
+  c(cells,i,j-1)+c(cells,i,j+1) +
+  c(cells,i+1,j-1)+c(cells,i+1,j)+c(cells,i+1,j+1);
+fn next(i, j, cells) = mask(neighbors(cells,i,j)==3 ||
+  (c(cells,i,j)==1 && neighbors(cells,i,j)==2));
+fn update(s, event) = select(event.reset, initial,
+  {cells: realize(grid(len(s.cells), len(s.cells), next, s.cells)),
+   generation: s.generation + 1});
+fn render(s) = {tag: "automaton", cells: s.cells, generation: s.generation};
+emit render(initial);
+```
+
+The empty cell \((2,1)\) has three live neighbors, so it becomes 1. The live cell \((1,2)\) has only one, so it becomes 0. The source emits the starting board; the playground’s Step button applies the next-generation function. After four steps the glider has moved one row down and one column right.
+
+Additional examples cover delta simplification, reactive views, and SVG output.
 
 ## 6. Optimization and measurable disappointment
 
